@@ -1,12 +1,13 @@
 import * as THREE from "three";
 import { seededSquares } from "./plume";
-import { TENT } from "./specs";
+import { GAMME_6, TENT } from "./specs";
 
 // Falling snow: flakes in a box 24 m across and 12 m high that travels
 // with the camera, so it snows wherever you look from. Like the plumes,
 // each flake works out where it is from the clock: it falls, drifts with
 // the wind and sways, and wraps round to the top of the box. None fall
-// inside the tent.
+// inside the tent, nor in the Gamme 6 when it is pitched beside: set
+// `beside` in its uniforms to 1 then.
 
 const ACROSS = 24;
 const HIGH = 12;
@@ -20,11 +21,16 @@ export type Snow = THREE.Mesh<
 
 export function snowfall(count = 6000): Snow {
 	const material = new THREE.ShaderMaterial({
-		uniforms: { time: { value: 0 }, light: { value: 1 } },
+		uniforms: {
+			time: { value: 0 },
+			light: { value: 1 },
+			beside: { value: 0 },
+		},
 		transparent: true,
 		depthWrite: false,
 		vertexShader: /* glsl */ `
 			uniform float time;
+			uniform float beside;
 			attribute vec4 seed;
 			varying vec2 vUv;
 			const float across = ${ACROSS.toFixed(1)};
@@ -41,6 +47,8 @@ export function snowfall(count = 6000): Snow {
 				at = low + mod(at - low, vec3(across, high, across));
 				// Out of the tent: a dome about as high as it is wide.
 				float shown = step(${(TENT.radius + 0.1).toFixed(2)}, length(at));
+				vec3 besideCentre = vec3(0.0, 0.0, ${GAMME_6.z.toFixed(2)});
+				shown *= max(step(${(GAMME_6.radius + 0.1).toFixed(2)}, length(at - besideCentre)), 1.0 - beside);
 				vec4 centre = viewMatrix * vec4(at, 1.0);
 				// Drawn 2.5 to 4.5 cm across, larger than real flakes, so they read
 				// on a screen.

@@ -5,6 +5,7 @@ import {
 } from "three/addons/utils/BufferGeometryUtils.js";
 import { fbm, random } from "./noise";
 import { type Snow, snowfall } from "./snow";
+import { GAMME_6 } from "./specs";
 
 // An invented high mountain plateau in the spirit of Hardangervidda or
 // Rondane: wide rolling heath with lichen and heather, scattered boulders
@@ -334,7 +335,11 @@ function scatter(
 			const a = ((slice + rand()) / SLICES) * Math.PI * 2;
 			const x = r * Math.cos(a);
 			const z = r * Math.sin(a);
-			const size = 0.7 + rand() * 0.7;
+			// Nor under the Gamme 6, when it is pitched beside: there, the
+			// tuft is shrunk to nothing.
+			const grows =
+				Math.hypot(x, z - GAMME_6.z) < GAMME_6.radius + 0.14 ? 0 : 1;
+			const size = (0.7 + rand() * 0.7) * grows;
 			q.setFromAxisAngle(up, rand() * Math.PI * 2);
 			matrix.compose(
 				new THREE.Vector3(x, groundHeight(x, z), z),
