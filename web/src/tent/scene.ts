@@ -24,6 +24,7 @@ import {
 	PIPE_X,
 	person,
 	pulk,
+	type Stove,
 	skis,
 	stove,
 	table,
@@ -32,7 +33,7 @@ import {
 } from "./gear";
 import { buildLandscape, SEASONS, type Season } from "./landscape";
 import { buildLighting, type TimeOfDay } from "./lighting";
-import { COT, cm, FURNITURE, PEOPLE, STOVE, TENT } from "./specs";
+import { COT, cm, FURNITURE, GAMME_6, PEOPLE, STOVE, TENT } from "./specs";
 import {
 	buildHeadroomLines,
 	buildTent,
@@ -40,7 +41,7 @@ import {
 	heightAt,
 	inOpenDoor,
 	onWall,
-	throughFabric,
+	type Tent,
 } from "./tent";
 import { touchOnly } from "./touch";
 import { buildWalk } from "./walk";
@@ -94,6 +95,19 @@ planControls.enabled = false;
 const landscape = buildLandscape();
 const tent = buildTent();
 scene.add(landscape.group, tent.group);
+
+// The Gamme 6, to compare: pitched beside the Gamme 8 when switched on in
+// the panel. As it is the Gamme 8 scaled down (see GAMME_6), it is the same
+// tent, built again at its size. Only to look at: dragging, headroom and
+// the walking read-out are all for the Gamme 8.
+const beside = new THREE.Group();
+const besideTent = buildTent();
+besideTent.group.scale.setScalar(GAMME_6.scale);
+beside.add(besideTent.group);
+beside.position.z = GAMME_6.z;
+beside.rotation.y = THREE.MathUtils.degToRad(GAMME_6.turn);
+beside.visible = false;
+scene.add(beside);
 
 const headroom = buildHeadroomLines();
 scene.add(headroom);
@@ -187,6 +201,52 @@ const LAYOUT: [Item, x: number, z: number, turn: number][] = [
 ];
 const items = LAYOUT.map(([it]) => it);
 
+// The same gear in the Gamme 6: copies that follow the gear in the Gamme 8,
+// pulled in towards the middle as the tent is smaller, so moving something
+// in one moves it in both, every frame while it is pitched. The copies
+// share the gear's shapes and materials, so they cost little. Each cot has
+// a copy low and one on leg extensions (see raisedCots), whichever is in
+// use is shown.
+//
+// The stove is a stove of its own, with its own fire: it burns like the
+// real one, but flickers out of step with it (see keepBesideInStep). Its
+// light reaches about across the Gamme 6, not the Gamme 8 (see
+// TENT.lightReach), and it casts no shadows. It stays under its jack,
+// which is lower and so further in.
+const besideStove = stove();
+for (const fire of besideStove.fires) fire.distance *= GAMME_6.scale;
+beside.add(besideStove);
+const OUTSIDE: Item[] = [theCar, theSkis, ...pulks];
+const copies: [Item, copy: THREE.Object3D, raised?: boolean][] = [
+	[theStove, besideStove],
+];
+function copyOf(it: THREE.Object3D) {
+	const copy = it.clone();
+	beside.add(copy);
+	return copy;
+}
+for (const it of items) {
+	if (it === theStove || OUTSIDE.includes(it)) continue;
+	const i = cots.indexOf(it);
+	if (i < 0) {
+		copies.push([it, copyOf(it)]);
+		continue;
+	}
+	copies.push([it, copyOf(it), false], [it, copyOf(raisedCots[i]), true]);
+}
+const stoveShift = jack.point.x * (GAMME_6.scale - 1);
+function followGear() {
+	for (const [it, copy, raised] of copies) {
+		copy.position.copy(it.position).multiplyScalar(GAMME_6.scale);
+		if (it === theStove) copy.position.x = it.position.x + stoveShift;
+		copy.rotation.copy(it.rotation);
+		copy.visible = it.visible && (raised === undefined || raised === onLegKit);
+	}
+	besideLantern.group.position
+		.copy(hanging.group.position)
+		.multiplyScalar(GAMME_6.scale);
+}
+
 // The gear that comes and goes with the season, and the seasons it's there
 // in. Fall and winter: the stove and its firewood. Summer: no stove, a big
 // table in its place. In winter we come on skis and pulks, not by car,
@@ -264,6 +324,12 @@ scene.add(...items);
 
 const hanging = lantern(TENT.radius);
 scene.add(hanging.group);
+// And one in the Gamme 6, hung in the same place in it (see followGear)
+// and as bright (see keepBesideInStep), its light reaching about across
+// that tent.
+const besideLantern = lantern(GAMME_6.radius);
+besideLantern.light.distance *= GAMME_6.scale;
+beside.add(besideLantern.group);
 
 let line: THREE.Group;
 // An optional line to dry clothes on (off at start; a switch in the panel),
@@ -577,16 +643,17 @@ function showHud() {
 
 // ---------------------------------------------------------------- controls
 
-// See-through tent: a faint fabric that lets you see the layout from
-// outside. Opaque fabric stays out of the transparent pass, so it hides
-// everything inside it for free.
+// See-through tents: a faint fabric on both the Gamme 8 and the Gamme 6
+// that lets you see the layout from outside. Opaque fabric stays out of
+// the transparent pass, so it hides everything inside it for free.
 function setSeeThrough(on: boolean) {
 	seeThrough = on;
-	const m = tent.fabric.material;
-	m.transparent = on;
-	m.opacity = on ? 0.18 : 1;
-	m.depthWrite = !on;
-	m.needsUpdate = true;
+	for (const m of [tent.fabric.material, besideTent.fabric.material]) {
+		m.transparent = on;
+		m.opacity = on ? 0.18 : 1;
+		m.depthWrite = !on;
+		m.needsUpdate = true;
+	}
 	grid.visible = on;
 }
 
@@ -670,6 +737,11 @@ export const controls = {
 	setSeeThrough,
 	setDryingLine(on: boolean) {
 		line.visible = on;
+		redrawShadows();
+	},
+	setBeside(on: boolean) {
+		beside.visible = on;
+		landscape.snow.material.uniforms.beside.value = Number(on);
 		redrawShadows();
 	},
 	setHeadroom(on: boolean) {
@@ -779,21 +851,32 @@ function hideOutsideWhenSealedIn() {
 	if (!sealed) redrawShadows();
 }
 
-// Tell the fabric where the lights inside are and how bright they are now,
-// so it glows with them from outside (see throughFabric in tent.ts).
-function shineThroughFabric() {
-	const fire = theStove.visible
-		? theStove.fires.reduce((sum, light) => sum + light.intensity, 0)
+// Tell a tent's fabric where its lights inside are and how bright they are
+// now, so it glows with them from outside (see lampUniforms in tent.ts).
+function shineThroughFabric(t: Tent, s: Stove, lamp: THREE.PointLight) {
+	const fire = s.visible
+		? s.fires.reduce((sum, light) => sum + light.intensity, 0)
 		: 0;
-	throughFabric.firePosition.value.copy(theStove.fireCentre);
-	theStove.localToWorld(throughFabric.firePosition.value);
-	throughFabric.fireLight.value
-		.copy(theStove.fires[0].color)
-		.multiplyScalar(fire);
-	hanging.light.getWorldPosition(throughFabric.lanternPosition.value);
-	throughFabric.lanternLight.value
-		.copy(hanging.light.color)
-		.multiplyScalar(hanging.light.intensity);
+	const { firePosition, fireLight, lanternPosition, lanternLight } = t.lamps;
+	t.group.worldToLocal(s.localToWorld(firePosition.value.copy(s.fireCentre)));
+	fireLight.value.copy(s.fires[0].color).multiplyScalar(fire);
+	t.group.worldToLocal(lamp.getWorldPosition(lanternPosition.value));
+	lanternLight.value.copy(lamp.color).multiplyScalar(lamp.intensity);
+}
+
+// The Gamme 6, while it is pitched: its gear follows the Gamme 8's, and its
+// stove and lantern burn as theirs do. Its fire runs on a clock of its own,
+// a little faster and well ahead, so the two fires flicker out of step.
+function keepBesideInStep(seconds: number) {
+	followGear();
+	besideStove.fireLevel = theStove.fireLevel;
+	besideStove.smoke.material.uniforms.colour.value.copy(
+		theStove.smoke.material.uniforms.colour.value,
+	);
+	besideStove.sparks.visible = theStove.sparks.visible;
+	besideStove.burn(seconds * 1.13 + 17);
+	besideLantern.light.intensity = hanging.light.intensity;
+	shineThroughFabric(besideTent, besideStove, besideLantern.light);
 }
 
 const clock = new THREE.Clock();
@@ -802,7 +885,8 @@ function frame() {
 	theStove.burn(clock.elapsedTime);
 	landscape.snow.material.uniforms.time.value = clock.elapsedTime;
 	northernLights.material.uniforms.time.value = clock.elapsedTime;
-	shineThroughFabric();
+	shineThroughFabric(tent, theStove, hanging.light);
+	if (beside.visible) keepBesideInStep(clock.elapsedTime);
 	if (view === "outside") orbit.update();
 	if (view === "plan") planControls.update();
 	walk.update(dt);
@@ -832,6 +916,9 @@ function warmUp() {
 	const glowing = bloom.enabled;
 	const shimmering = northernLights.visible;
 	snow.visible = northernLights.visible = bloom.enabled = true;
+	// And the Gamme 6, whose stove's lights add to the count.
+	const pitched = beside.visible;
+	beside.visible = true;
 	renderer.compile(scene, camera);
 	if (!composer) {
 		composer = buildComposer();
@@ -844,6 +931,7 @@ function warmUp() {
 	composer.renderToScreen = true;
 	snow.visible = season === "winter";
 	northernLights.visible = shimmering;
+	beside.visible = pitched;
 	bloom.enabled = glowing;
 	fire.castShadow = highQuality;
 	redrawShadows();

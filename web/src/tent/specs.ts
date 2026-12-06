@@ -54,6 +54,27 @@ export const TENT = {
 	stoveJackHeight: 2.08,
 };
 
+// Nortent Gamme 6 PC (polycotton), the smaller sister of the Gamme 8.
+// Published: Ø 370 cm, 185 cm high, 10.7 m² floor, 2 doors, 4 vents high
+// up and 2 low, 5 poles.
+// How its poles, doors and vents lie is not published. Assumed to be the
+// Gamme 8 scaled down to 370/432 of its size, which with the same
+// roundness gives ~10.6 m² of floor.
+//
+// It can be pitched beside the Gamme 8 to compare, on the side away from
+// the car (+z), 1.5 m from wall to wall. That's as close as it goes: a guy
+// line of the Gamme 8 points straight at it and is pegged 1.4 m beyond the
+// wall (see buildGuyLines). It is turned half a panel, 18°, so its own
+// guy lines fall between the Gamme 8's instead of on top of them.
+const GAMME_6_RADIUS = 3.7 / 2;
+export const GAMME_6 = {
+	name: "Gamme 6 PC",
+	radius: GAMME_6_RADIUS,
+	scale: GAMME_6_RADIUS / TENT.radius,
+	z: TENT.radius + 1.5 + GAMME_6_RADIUS,
+	turn: 18,
+};
+
 // Helinox Cot One Convertible Long.
 // Published: 210 × 68 cm, 17 cm high. The Leg Extension accessory raises
 // it to 38 cm.

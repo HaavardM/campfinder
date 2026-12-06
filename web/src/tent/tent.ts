@@ -129,7 +129,7 @@ function fabricColour(phi: number, y: number, out: THREE.Color) {
 	return out.copy(COLOURS.polycotton);
 }
 
-function buildFabric(): THREE.Mesh {
+function buildFabric(lamps: Lamps): THREE.Mesh {
 	const around = 360;
 	const up = 80;
 	const positions: number[] = [];
@@ -176,7 +176,7 @@ function buildFabric(): THREE.Mesh {
 		bumpMap: weave(),
 		bumpScale: 0.6,
 	});
-	cutOpenDoors(material, true);
+	cutOpenDoors(material, lamps);
 	const mesh = new THREE.Mesh(geometry, material);
 	// The shadow must also have a hole where a door is open.
 	mesh.customDepthMaterial = new THREE.MeshDepthMaterial({
@@ -210,15 +210,22 @@ export const throughFabric = {
 	sunDirection: { value: new THREE.Vector3(0, 1, 0) },
 	sunThrough: { value: new THREE.Color(0, 0, 0) },
 	skyThrough: { value: new THREE.Color(0, 0, 0) },
-	// And the other way: the lights inside, the stove's fire and the lantern,
-	// shining out through the cloth. Where they are, and how bright (colour
-	// times intensity, 0 when off); set every frame by scene.ts, so the glow
-	// flickers with the fire.
-	firePosition: { value: new THREE.Vector3() },
-	fireLight: { value: new THREE.Color(0, 0, 0) },
-	lanternPosition: { value: new THREE.Vector3() },
-	lanternLight: { value: new THREE.Color(0, 0, 0) },
 };
+
+// And the other way: the lights inside a tent, the stove's fire and the
+// lantern, shining out through its cloth. Each tent has its own: where
+// they are, in the tent's own space, and how bright (colour times
+// intensity, 0 when off); set every frame by scene.ts, so the glow
+// flickers with the fire.
+function lampUniforms() {
+	return {
+		firePosition: { value: new THREE.Vector3() },
+		fireLight: { value: new THREE.Color(0, 0, 0) },
+		lanternPosition: { value: new THREE.Vector3() },
+		lanternLight: { value: new THREE.Color(0, 0, 0) },
+	};
+}
+export type Lamps = ReturnType<typeof lampUniforms>;
 
 const f = (v: number) => v.toFixed(5); // a number for GLSL
 
@@ -226,14 +233,14 @@ const f = (v: number) => v.toFixed(5); // a number for GLSL
 // shader skips every pixel that lies inside an open door's arch. Same test
 // as inDoor, but on the exact pixel position so the edge is crisp.
 //
-// With `daylight`, the fabric also glows with light coming through the
+// With `lamps`, the fabric also glows with light coming through the
 // polycotton: on the inside, bright where the sun is on the outside, dimmer
 // on the shaded side, a little skylight everywhere; on the outside, with
 // the fire and the lantern inside.
-function cutOpenDoors(material: THREE.Material, daylight = false) {
+function cutOpenDoors(material: THREE.Material, lamps?: Lamps) {
 	material.onBeforeCompile = (shader) => {
 		shader.uniforms.doorsOpen = doorsOpen;
-		Object.assign(shader.uniforms, throughFabric);
+		Object.assign(shader.uniforms, throughFabric, lamps);
 		shader.vertexShader = shader.vertexShader
 			.replace("#include <common>", "#include <common>\nvarying vec3 vTent;")
 			.replace(
@@ -270,7 +277,7 @@ function cutOpenDoors(material: THREE.Material, daylight = false) {
 			)
 			.replace(
 				"#include <emissivemap_fragment>",
-				daylight
+				lamps
 					? `#include <emissivemap_fragment>
 				if (!gl_FrontFacing) {
 					vec3 outward = dir;
@@ -635,12 +642,14 @@ function buildFloor(): THREE.Mesh {
 export type Tent = {
 	group: THREE.Group;
 	fabric: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+	lamps: Lamps;
 	setDoors(front: boolean, back: boolean): void;
 };
 
 export function buildTent(): Tent {
 	const group = new THREE.Group();
-	const fabric = buildFabric() as Tent["fabric"];
+	const lamps = lampUniforms();
+	const fabric = buildFabric(lamps) as Tent["fabric"];
 	const rolls = [buildRoll(0), buildRoll(Math.PI)];
 	group.add(
 		fabric,
@@ -656,7 +665,7 @@ export function buildTent(): Tent {
 		rolls[0].visible = front;
 		rolls[1].visible = back;
 	}
-	return { group, fabric, setDoors };
+	return { group, fabric, lamps, setDoors };
 }
 
 // The headroom lines drawn on the floor, and their colours: where each of

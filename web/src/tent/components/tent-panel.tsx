@@ -28,7 +28,7 @@ import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group";
 import type { Season } from "#/tent/landscape";
 import type { TimeOfDay } from "#/tent/lighting";
 import { controls, type Info, listeners, type View } from "#/tent/scene";
-import { COT, cm, PEOPLE } from "#/tent/specs";
+import { COT, cm, GAMME_6, PEOPLE } from "#/tent/specs";
 import { HEADROOM } from "#/tent/tent";
 import { touchOnly } from "#/tent/touch";
 
@@ -56,6 +56,9 @@ const TIMES: [TimeOfDay, string, typeof Sun][] = [
 
 type Who = keyof typeof PEOPLE;
 
+// Whether the Gamme 6 is pitched beside: `?gamme6=on` in the address.
+const BESIDE: ["on" | "off"][] = [["on"], ["off"]];
+
 // The floating panel in the top-left corner, as on the map.
 export function TentPanel(props: {
 	measure: boolean;
@@ -74,6 +77,7 @@ export function TentPanel(props: {
 	const [seeThrough, setSeeThrough] = useState(false);
 	const [headroom, setHeadroom] = useState(true);
 	const [dryingLine, setDryingLine] = useState(false);
+	const [beside, setBeside] = useInAddress("gamme6", BESIDE, "off");
 	const [legKit, setLegKit] = useState(false);
 	const [highQuality, setHighQuality] = useState(true);
 	const fullscreen = useFullscreen();
@@ -113,6 +117,7 @@ export function TentPanel(props: {
 	useEffect(() => controls.setLegKit(legKit), [legKit]);
 	useEffect(() => controls.setHeadroom(headroom), [headroom]);
 	useEffect(() => controls.setDryingLine(dryingLine), [dryingLine]);
+	useEffect(() => controls.setBeside(beside === "on"), [beside]);
 	useEffect(() => controls.setHighQuality(highQuality), [highQuality]);
 
 	return (
@@ -124,6 +129,14 @@ export function TentPanel(props: {
 			className="w-[22rem]"
 		>
 			<div className="flex flex-col gap-3 pt-3 pb-1">
+				<Setting
+					id="beside"
+					label={`${GAMME_6.name} pitched beside it`}
+					title={`To compare: Ø ${cm(GAMME_6.radius * 2)} and ${cm(GAMME_6.radius)} high, with the same gear`}
+					checked={beside === "on"}
+					onChange={(on) => setBeside(on ? "on" : "off")}
+				/>
+
 				<ToggleGroup
 					type="single"
 					variant="outline"
